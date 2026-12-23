@@ -1,31 +1,22 @@
-// Turbo Tumble Kart Clash — make.fun entrypoint.
-//
-// Copies the static game and its screenshots into the output directory and
-// writes dossier.json via the vendored buildDossier. Deterministic: no
-// network, no randomness, no timestamps. Erasable TypeScript only, so
-// Node 22+ runs this file directly.
-
-import { cpSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve, join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const here: string = dirname(fileURLToPath(import.meta.url));
-const out: string = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-mkdirSync(out, { recursive: true });
+const root = dirname(fileURLToPath(import.meta.url));
+const outputDir = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
+const inside = (parent: string, child: string) => {
+  const path = relative(parent, child);
+  return path === '' || (!path.startsWith('..') && !isAbsolute(path));
+};
+if (inside(root, outputDir) || inside(outputDir, root)) throw new Error('Output directory must not overlap source repository');
+mkdirSync(outputDir, { recursive: true });
 for (const name of ['game', 'screenshots']) {
-  const src: string = join(here, name);
-  const dst: string = join(out, name);
-  if (existsSync(dst)) rmSync(dst, { recursive: true, force: true });
-  cpSync(src, dst, { recursive: true });
+  const target = join(outputDir, name);
+  rmSync(target, { recursive: true, force: true });
+  cpSync(join(root, name), target, { recursive: true });
 }
-
-const dossier: string = buildDossier(out, {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-});
-writeFileSync(join(out, 'dossier.json'), dossier);
-console.log('dossier.json written:', dossier.length, 'bytes');
+const caps = { text_max_bytes: 163840, screenshots: { max: 4, max_bytes: 262144 }, game_max_files: 993, game_max_bytes: 50331648 };
+const dossier = await buildDossier(outputDir, caps);
+writeFileSync(join(outputDir, 'dossier.json'), typeof dossier === 'string' || ArrayBuffer.isView(dossier) ? dossier : `${JSON.stringify(dossier, null, 2)}\n`);
+console.log(`Exported Turbo Tumble Kart Clash to ${outputDir}`);
